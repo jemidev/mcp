@@ -1,6 +1,6 @@
 {
 	"name": "@jemidev/mcp",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"description": "MCP server for Jemi — lets an AI assistant read and edit your projects through your own browser tab.",
 	"license": "MIT",
 	"author": "Jemi",
@@ -34,6 +34,10 @@
 		"./protocol": {
 			"types": "./dist/types/protocol/index.d.ts",
 			"default": "./dist/protocol.js"
+		},
+		"./tools": {
+			"types": "./dist/types/tools/index.d.ts",
+			"default": "./dist/tools.js"
 		}
 	},
 	"files": [

@@ -11,8 +11,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { WebSocketServer } from 'ws'
 
 import { MCP_DEFAULT_HTTP_PORT, type TMcpOperationName, type TMcpParams } from '../protocol'
-import { BridgeHub, McpBridgeError, RemoteHub, type McpHub } from './bridge'
-import { registerTools } from './tools'
+import { MCP_INSTRUCTIONS, McpError, registerTools, type McpHub } from '../tools'
+import { BridgeHub, RemoteHub } from './bridge'
 import { VERSION } from './version'
 
 const port = Number(process.env.JEMI_MCP_PORT ?? MCP_DEFAULT_HTTP_PORT)
@@ -49,8 +49,7 @@ function createMcpServer(target: McpHub): McpServer {
 	const server = new McpServer(
 		{ name: 'jemi', version: VERSION },
 		{
-			instructions:
-				"Jemi project management. Every call is executed inside the user's browser tab, so encrypted content is readable only while that tab is open. Results are JSON. Always resolve ids via jemi_list_projects → jemi_list_channels before acting, except when the user names a task by its number (ALP-0254) — then use jemi_find_task_by_key directly. Prefer the filters on jemi_list_tasks and the bulk tools over repeating a single-item call."
+			instructions: MCP_INSTRUCTIONS.local
 		}
 	)
 	registerTools(server, target)
@@ -94,7 +93,7 @@ async function handleRelay(request: IncomingMessage, response: ServerResponse): 
 		json(response, 200, { ok: true, result, user: hub.user })
 	} catch (error) {
 		const detail =
-			error instanceof McpBridgeError
+			error instanceof McpError
 				? error.detail
 				: { code: 'INTERNAL' as const, message: String(error) }
 		json(response, 200, { ok: false, error: detail, user: hub.user })

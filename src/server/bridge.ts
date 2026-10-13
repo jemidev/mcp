@@ -8,6 +8,7 @@ import {
 	type TMcpParams,
 	type TMcpResult
 } from '../protocol'
+import { McpError, type McpHub } from '../tools'
 
 /**
  * The hub only ever writes to the socket, so it accepts anything that can send and close.
@@ -15,30 +16,21 @@ import {
  */
 export type BridgeSocket = { send(data: string): void; close(): void }
 
-export class McpBridgeError extends Error {
-	constructor(readonly detail: TMcpError) {
-		super(detail.message)
-		this.name = detail.code
-	}
-}
-
 type PendingCall = {
 	resolve: (value: unknown) => void
-	reject: (error: McpBridgeError) => void
+	reject: (error: McpError) => void
 	timer: ReturnType<typeof setTimeout>
 }
 
 export type BridgeIdentity = { id: string; displayName: string }
 
 /**
- * What the tools need in order to reach the browser: a way to run an operation, and a way to
- * say who is on the other end. Either the process owns the bridge itself, or it forwards to
- * the process that does.
+ * A hub that reaches the browser, and can say who is on the other end. Either the process owns
+ * the bridge itself, or it forwards to the process that does.
  */
-export type McpHub = {
+export interface BridgeTarget extends McpHub {
 	readonly connected: boolean
 	readonly user: BridgeIdentity | null
-	call<K extends TMcpOperationName>(op: K, params: TMcpParams<K>): Promise<TMcpResult<K>>
 }
 
 /**
@@ -48,7 +40,7 @@ export type McpHub = {
  * looking at", and with two tabs connected there would be no way to say which one that is.
  * Later connections are rejected rather than silently queued.
  */
-export class BridgeHub implements McpHub {
+export class BridgeHub implements BridgeTarget {
 	private socket: BridgeSocket | null = null
 	private identity: BridgeIdentity | null = null
 	private readonly pending = new Map<string, PendingCall>()
@@ -103,7 +95,7 @@ export class BridgeHub implements McpHub {
 				clearTimeout(call.timer)
 				this.pending.delete(frame.id)
 				if (frame.ok) call.resolve(frame.result)
-				else call.reject(new McpBridgeError(frame.error))
+				else call.reject(new McpError(frame.error))
 				return
 			}
 			case 'bye': {
@@ -117,7 +109,7 @@ export class BridgeHub implements McpHub {
 	async call<K extends TMcpOperationName>(op: K, params: TMcpParams<K>): Promise<TMcpResult<K>> {
 		const socket = this.socket
 		if (!socket || !this.identity) {
-			throw new McpBridgeError({
+			throw new McpError({
 				code: 'BRIDGE_UNAVAILABLE',
 				message: 'No Jemi tab is connected. Open Jemi in a browser and enable the MCP extension.'
 			})
@@ -127,7 +119,7 @@ export class BridgeHub implements McpHub {
 		const result = new Promise<unknown>((resolve, reject) => {
 			const timer = setTimeout(() => {
 				this.pending.delete(id)
-				reject(new McpBridgeError({ code: 'TIMEOUT', message: `Operation ${op} timed out` }))
+				reject(new McpError({ code: 'TIMEOUT', message: `Operation ${op} timed out` }))
 			}, MCP_OPERATION_TIMEOUT_MS)
 			this.pending.set(id, { resolve, reject, timer })
 		})
@@ -139,7 +131,7 @@ export class BridgeHub implements McpHub {
 	private failAll(error: TMcpError): void {
 		for (const [, call] of this.pending) {
 			clearTimeout(call.timer)
-			call.reject(new McpBridgeError(error))
+			call.reject(new McpError(error))
 		}
 		this.pending.clear()
 	}
@@ -157,7 +149,7 @@ export type TMcpRelayResponse =
  * gets its own process. Rather than fight over the port, the later ones forward their calls to
  * the holder, so a single browser tab serves all of them.
  */
-export class RemoteHub implements McpHub {
+export class RemoteHub implements BridgeTarget {
 	private identity: BridgeIdentity | null = null
 	private online = true
 
@@ -181,14 +173,14 @@ export class RemoteHub implements McpHub {
 			})
 		} catch {
 			this.online = false
-			throw new McpBridgeError({
+			throw new McpError({
 				code: 'BRIDGE_UNAVAILABLE',
 				message: `The @jemidev/mcp process at ${this.origin} is gone. Restart this MCP client to take over its port.`
 			})
 		}
 
 		if (!response.ok) {
-			throw new McpBridgeError({
+			throw new McpError({
 				code: 'BRIDGE_UNAVAILABLE',
 				message: `Relay to ${this.origin} failed with HTTP ${response.status}`
 			})
@@ -197,7 +189,7 @@ export class RemoteHub implements McpHub {
 		this.online = true
 		const body = (await response.json()) as TMcpRelayResponse
 		this.identity = body.user
-		if (!body.ok) throw new McpBridgeError(body.error)
+		if (!body.ok) throw new McpError(body.error)
 		return body.result as TMcpResult<K>
 	}
 }

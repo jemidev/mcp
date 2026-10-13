@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import { documentFormatGuide } from '../protocol'
 
-import { McpBridgeError, type McpHub } from './bridge'
+import { McpError, type McpHub } from './hub'
 
 type ToolResult = {
 	content: { type: 'text'; text: string }[]
@@ -56,7 +56,7 @@ function ok(value: unknown): ToolResult {
 
 function fail(error: unknown): ToolResult {
 	const detail =
-		error instanceof McpBridgeError
+		error instanceof McpError
 			? `${error.detail.code}: ${error.detail.message}`
 			: error instanceof Error
 				? error.message
@@ -82,7 +82,8 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		'jemi_list_projects',
 		{
 			title: 'List projects',
-			description: 'List Jemi projects the connected user can access.',
+			description:
+				'List Jemi projects the connected user can access. A project with readable: false is encrypted and out of reach here.',
 			inputSchema: {}
 		},
 		() => run('context.projects', {})
@@ -103,7 +104,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		{
 			title: 'List channels',
 			description:
-				'List channels in a project. BOARDS channels hold tasks, TEXT channels hold chat.',
+				'List channels in a project. BOARDS channels hold tasks, TEXT channels hold chat. A channel with readable: false is encrypted — its tasks, boards and messages are out of reach here.',
 			inputSchema: { projectId: z.string() }
 		},
 		({ projectId }) => run('context.channels', { projectId })

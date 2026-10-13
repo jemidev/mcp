@@ -5,7 +5,8 @@ await rm('dist', { recursive: true, force: true })
 
 for (const [entry, name] of [
 	['./src/server/cli.ts', 'cli.js'],
-	['./src/protocol/index.ts', 'protocol.js']
+	['./src/protocol/index.ts', 'protocol.js'],
+	['./src/tools/index.ts', 'tools.js']
 ] as const) {
 	const result = await Bun.build({
 		entrypoints: [entry],
@@ -28,11 +29,13 @@ const types = Bun.spawnSync([
 	'tsc',
 	'--emitDeclarationOnly',
 	'--declaration',
+	'--skipLibCheck',
 	'--outDir',
 	'dist/types',
 	'--rootDir',
 	'src',
-	'src/protocol/index.ts'
+	'src/protocol/index.ts',
+	'src/tools/index.ts'
 ])
 
 if (types.exitCode !== 0) {

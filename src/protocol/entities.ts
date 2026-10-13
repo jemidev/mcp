@@ -1,10 +1,17 @@
-// DTOs the bridge returns to the MCP server. Every text field is already decrypted in the
-// browser — the server deals in plain strings and never sees keys or JBCP envelopes.
+// DTOs an operation returns to the tools. Every text field is plain: a browser bridge decrypts
+// it before answering, and the Jemi server only ever answers with content stored unencrypted.
+// Neither side hands the tools keys or JBCP envelopes.
 
 export type TMcpProject = {
 	id: string
+	/** Empty when `readable` is false — the title is encrypted too. */
 	title: string
 	encryptionMode: 'NONE' | 'PROJECT' | 'CHANNEL'
+	/**
+	 * Whether whoever runs the operations can read this project's content. A browser tab holds
+	 * the keys and always can; the Jemi server holds none and can read only `NONE`.
+	 */
+	readable: boolean
 }
 
 export type TMcpProjectDetail = TMcpProject & {
@@ -17,7 +24,11 @@ export type TMcpProjectDetail = TMcpProject & {
 export type TMcpChannel = {
 	id: string
 	projectId: string
+	/** Empty when `readable` is false. */
 	title: string
+	encryptionMode: 'NONE' | 'PROJECT' | 'CHANNEL'
+	/** See `TMcpProject.readable`. Tasks, boards and messages of an unreadable channel are off limits. */
+	readable: boolean
 	type: 'TEXT' | 'BOARDS' | 'VOICE' | 'MEETING'
 	identifier: string | null
 	categoryTitle: string | null

@@ -45,7 +45,7 @@ type TaskFields = SetEdit & {
 
 /**
  * Listing a channel means listing every task in it, which is far too much to read through. The
- * filters are applied in the browser, so narrowing here costs nothing and is the difference
+ * filters are applied where the operation runs, so narrowing here costs nothing and is the difference
  * between a usable answer and a truncated dump.
  */
 export type TMcpTaskFilter = {
