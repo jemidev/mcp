@@ -233,7 +233,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		{
 			title: 'Get task',
 			description:
-				'Full task including its body. The body comes back as markdown by default.',
+				'Full task including its body, its linked pull requests and how many comments it has. The body comes back as markdown by default. When commentCount is above zero, read the thread with jemi_read_task_comments before changing anything — the discussion usually says why the task is the way it is.',
 			inputSchema: { taskId: z.string() }
 		},
 		({ taskId }) => run('task.get', { taskId })
@@ -365,6 +365,49 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		({ taskIds, confirmation }) => run('task.delete_many', { taskIds, confirmation })
 	)
 
+	// ----------------------------------------------------------------- github
+
+	server.registerTool(
+		'jemi_list_github_links',
+		{
+			title: 'List linked pull requests',
+			description:
+				'The pull requests and issues linked to a task. jemi_get_task returns the same list, so call this only to re-check state after linking.',
+			inputSchema: { taskId: z.string() }
+		},
+		({ taskId }) => run('github.links', { taskId })
+	)
+
+	server.registerTool(
+		'jemi_link_github_pr',
+		{
+			title: 'Link a pull request to a task',
+			description:
+				'Ties an existing pull request or issue to a task, the same as the "Link PR" button. The repository must already be connected to the project in Jemi.',
+			inputSchema: {
+				taskId: z.string(),
+				repoFullName: z.string().describe('owner/repo, exactly as GitHub spells it'),
+				number: z.number().int().min(1).describe('Pull request or issue number'),
+				kind: z.enum(['pull_request', 'issue']).optional().describe('Defaults to pull_request')
+			}
+		},
+		(params) => run('github.link', params)
+	)
+
+	server.registerTool(
+		'jemi_unlink_github',
+		{
+			title: 'Unlink a pull request',
+			description:
+				'Removes a link between a task and a pull request or issue. Ask the user first — links drive the "all PRs merged" automation.',
+			inputSchema: {
+				linkId: z.string().describe('Link id, from jemi_get_task or jemi_list_github_links'),
+				confirmation
+			}
+		},
+		({ linkId, confirmation }) => run('github.unlink', { linkId, confirmation })
+	)
+
 	// --------------------------------------------------------------- comments
 
 	server.registerTool(
@@ -372,8 +415,17 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		{
 			title: 'Read task comments',
 			description:
-				'Read the comment thread of a task, oldest first. Comments are separate from the task body.',
-			inputSchema: { taskId: z.string(), limit: z.number().int().min(1).max(200).optional() }
+				'Read the comment thread of a task. Comments are separate from the task body — a task tells you what to do, its thread tells you what was decided since. Returns the most recent messages in chronological order; raise the limit only when the tail is not enough.',
+			inputSchema: {
+				taskId: z.string(),
+				limit: z
+					.number()
+					.int()
+					.min(1)
+					.max(200)
+					.optional()
+					.describe('How many of the latest comments to read. Defaults to 30.')
+			}
 		},
 		({ taskId, limit }) => run('comment.list', { taskId, limit })
 	)

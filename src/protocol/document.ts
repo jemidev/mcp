@@ -12,6 +12,9 @@ const COMMON = `CommonMark + GFM:
   - bullet             1. numbered
   - [ ] task           - [x] done
   > quote
+  | Name | Status |
+  | --- | --- |
+  | API | Ready |                         GFM table; keep one text block per cell
   \`\`\`js
   code
   \`\`\`

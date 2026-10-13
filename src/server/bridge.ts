@@ -85,6 +85,7 @@ export class BridgeHub implements McpHub {
 					socket.send(
 						JSON.stringify({
 							type: 'bye',
+							code: 'PROTOCOL_MISMATCH',
 							reason: `Protocol mismatch: server speaks v${MCP_PROTOCOL_VERSION}, bridge speaks v${frame.protocolVersion}`
 						})
 					)

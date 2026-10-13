@@ -87,8 +87,32 @@ export type TMcpDocument = string
 export type TMcpTask = TMcpTaskSummary & {
 	/** Markdown. See the `jemi_document_format` tool for the Jemi-specific syntax. */
 	document: TMcpDocument
+	/**
+	 * How many comments the task has, so the assistant can tell an empty task from one with a
+	 * discussion behind it without reading the thread. Only the full task carries it: counting
+	 * threads for every card of a listing is a cost the whole board would pay.
+	 */
+	commentCount: number
+	githubLinks: TMcpGithubLink[]
 	createdAt: string
 	updatedAt: string
+}
+
+/** A pull request or issue tied to a task by the GitHub integration. */
+export type TMcpGithubLink = {
+	id: string
+	taskId: string
+	kind: 'pull_request' | 'issue'
+	repoFullName: string
+	number: number
+	title: string
+	url: string
+	state: 'open' | 'closed' | 'merged'
+	draft: boolean
+	targetBranch: string | null
+	authorLogin: string | null
+	/** True when a person pressed "Link PR"; false when a magic word in the PR created it. */
+	manual: boolean
 }
 
 export type TMcpMessage = {

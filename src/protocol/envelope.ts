@@ -40,6 +40,11 @@ export type TMcpResponseFrame<K extends TMcpOperationName = TMcpOperationName> =
 export type TMcpByeFrame = {
 	type: 'bye'
 	reason: string
+	/**
+	 * Why, in a form the peer can branch on. `SLOT_TAKEN` is the only recoverable one — another
+	 * tab holds the bridge, and this one may take over once that tab goes away.
+	 */
+	code?: 'SLOT_TAKEN' | 'PROTOCOL_MISMATCH'
 }
 
 export type TMcpBridgeFrame = TMcpHelloFrame | TMcpResponseFrame | TMcpByeFrame

@@ -157,7 +157,7 @@ function createLocalServer(): HttpServer {
 
 	bridge.on('connection', (ws) => {
 		if (!hub.attach(ws)) {
-			ws.send(JSON.stringify({ type: 'bye', reason: 'Another Jemi tab is already connected to MCP' }))
+			ws.send(JSON.stringify({ type: 'bye', code: 'SLOT_TAKEN', reason: 'Another Jemi tab is already connected to MCP' }))
 			ws.close()
 			return
 		}

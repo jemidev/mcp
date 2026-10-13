@@ -4,6 +4,7 @@ import type {
 	TMcpDictionaryItem,
 	TMcpDictionaryKind,
 	TMcpDocument,
+	TMcpGithubLink,
 	TMcpMember,
 	TMcpMessage,
 	TMcpProject,
@@ -134,6 +135,18 @@ export type TMcpOperations = {
 	}
 	'task.delete': { params: Confirmed<{ taskId: string }>; result: { id: string } }
 	'task.delete_many': { params: Confirmed<{ taskIds: string[] }>; result: { ids: string[] } }
+
+	'github.links': { params: { taskId: string }; result: TMcpGithubLink[] }
+	'github.link': {
+		params: {
+			taskId: string
+			repoFullName: string
+			number: number
+			kind?: 'pull_request' | 'issue'
+		}
+		result: TMcpGithubLink
+	}
+	'github.unlink': { params: Confirmed<{ linkId: string }>; result: { id: string } }
 
 	'comment.list': { params: { taskId: string; limit?: number }; result: TMcpMessage[] }
 	'comment.add': { params: { taskId: string } & MessageBody; result: TMcpMessage }
