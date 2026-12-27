@@ -14,8 +14,8 @@ type ToolResult = {
 /** What only some hosts can offer. */
 export type ToolOptions = {
 	/**
-	 * Reads a file from the disk of the machine the tools run on. Given only by the local server:
-	 * on the Jemi server the disk is not the user's, and nobody may read it through a tool.
+	 * Reads a file from the disk of the machine the tools run on. Given only by the local server,
+	 * for the folders its user allowed: on the Jemi server the disk is not the user's, and nobody may read it through a tool.
 	 */
 	readLocalFile?: (path: string) => Promise<{ name: string; bytes: Uint8Array }>
 }
@@ -864,7 +864,7 @@ export function registerTools(server: McpServer, hub: McpHub, options: ToolOptio
 		{
 			title: 'Search messages',
 			description:
-				'Finds messages by words in a channel or in the comments of a task. complete: false means that only the latest messages were searched and older ones may match too.',
+				'Finds messages by words in a channel or in the comments of a task. complete: false means there may be more matches: raise the limit or narrow the query.',
 			inputSchema: {
 				...thread,
 				query: z.string().min(1).max(200).describe('Every word must occur; word beginnings match'),

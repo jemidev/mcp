@@ -267,7 +267,7 @@ export type TMcpOperations = {
 
 	'message.search': {
 		params: TMcpThread & { query: string; limit?: number }
-		/** `complete` is false when older messages were left unread. */
+		/** `complete` is false when there may be more matches than returned. */
 		result: { messages: TMcpMessage[]; complete: boolean }
 	}
 	'message.pinned': { params: { channelId: string }; result: TMcpMessage[] }

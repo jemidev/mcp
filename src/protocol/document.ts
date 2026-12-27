@@ -64,9 +64,16 @@ upload them with jemi_upload_file and pass their ids as fileIds.`
 export function fileReference(file: TMcpFile): string {
 	const type = file.mimeType.split('/')[0]
 	const name = file.name.replace(/[\[\]\\]/g, '_')
-	if (type === 'image' || type === 'video' || type === 'audio') return `![${name}](jemi:${type}/${file.id})`
-	const query = new URLSearchParams({ fileSize: String(file.size), mimeType: file.mimeType })
-	return `[${name}](jemi:file/${file.id}?${query})`
+	const media = type === 'image' || type === 'video' || type === 'audio'
+	const query = new URLSearchParams()
+	// Brackets would end the label early, so the real name goes along in the query
+	if (name !== file.name) query.set('fileName', file.name)
+	if (!media) {
+		query.set('fileSize', String(file.size))
+		query.set('mimeType', file.mimeType)
+	}
+	const suffix = query.size ? `?${query}` : ''
+	return `${media ? '!' : ''}[${name}](jemi:${media ? type : 'file'}/${file.id}${suffix})`
 }
 
 /** The syntax reference for one surface. Chat runs a narrower schema than task bodies. */

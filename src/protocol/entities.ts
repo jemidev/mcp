@@ -151,6 +151,7 @@ export type TMcpMyTask = {
 	channelId: string
 	boardId: string
 	stage: TMcpStage
+	/** Day only, YYYY-MM-DD. */
 	dueDate: string | null
 	priority: string | null
 	updatedAt: string

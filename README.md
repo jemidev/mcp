@@ -48,6 +48,7 @@ a pipe and gets stdio, a human typing the command in a terminal gets the HTTP se
 | `JEMI_MCP_PORT` | `4401` | Port the browser bridge lives on. Change it in your client config too. |
 | `JEMI_MCP_TRANSPORT` | — | `stdio` or `http`, overriding the TTY check. Same as the flags. |
 | `JEMI_MCP_ALLOWED_ORIGINS` | `https://app.jemi.dev` | Comma-separated origins allowed to attach a bridge. |
+| `JEMI_MCP_UPLOAD_ROOTS` | — | Folders `jemi_upload_file` may take files from by path, separated like `PATH`. Unset, it cannot read your disk. stdio only. |
 
 The origin allowlist matters: without it any page you visit could connect to the local port and
 feed your assistant fabricated project data. It could not read anything — it has no keys — but it

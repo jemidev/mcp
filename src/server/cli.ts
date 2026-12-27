@@ -5,8 +5,8 @@ import {
 	type Server as HttpServer,
 	type ServerResponse
 } from 'node:http'
-import { readFile, stat } from 'node:fs/promises'
-import { basename, isAbsolute } from 'node:path'
+import { open, realpath } from 'node:fs/promises'
+import { basename, delimiter, isAbsolute, relative, sep } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -53,14 +53,44 @@ const transportMode =
 
 const hub = new BridgeHub()
 
+/**
+ * Folders `jemi_upload_file` may take files from, none unless the user names them. An assistant
+ * reads text that other people wrote, and one of them could talk it into uploading a private key
+ * to a shared project — so where it may look is decided here, not by the assistant.
+ */
+const uploadRoots = (process.env.JEMI_MCP_UPLOAD_ROOTS ?? '')
+	.split(delimiter)
+	.map((root) => root.trim())
+	.filter((root) => isAbsolute(root))
+
 async function readLocalFile(path: string): Promise<{ name: string; bytes: Uint8Array }> {
 	const refuse = (message: string) => new McpError({ code: 'INVALID_PARAMS', message })
 	if (!isAbsolute(path)) throw refuse('The path must be absolute.')
-	const info = await stat(path).catch(() => null)
-	if (!info?.isFile()) throw refuse(`There is no file at ${path}`)
-	// Checked before reading: a log of several gigabytes should not end up in memory
-	if (info.size > MCP_MAX_UPLOAD_BYTES) throw refuse('The file is too large.')
-	return { name: basename(path), bytes: await readFile(path) }
+
+	// Compared after links are resolved, or a link inside the folder would lead out of it. One
+	// answer for "not there" and "not allowed": the difference would tell what is on the disk.
+	const outside = refuse(`No such file in the folders allowed for uploads: ${uploadRoots.join(', ')}`)
+	const real = await realpath(path).catch(() => null)
+	if (!real) throw outside
+	const roots = await Promise.all(uploadRoots.map((root) => realpath(root).catch(() => null)))
+	const inside = roots
+		.filter((root) => root !== null)
+		.map((root) => relative(root, real))
+		.find((rest) => rest && rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest))
+	if (!inside) throw outside
+	if (inside.split(sep).some((part) => part.startsWith('.')))
+		throw refuse('Hidden files, such as .env, are never uploaded.')
+
+	const file = await open(real, 'r')
+	try {
+		const info = await file.stat()
+		if (!info.isFile()) throw outside
+		// Checked before reading: a log of several gigabytes should not end up in memory
+		if (info.size > MCP_MAX_UPLOAD_BYTES) throw refuse('The file is too large.')
+		return { name: basename(path), bytes: await file.readFile() }
+	} finally {
+		await file.close()
+	}
 }
 
 function createMcpServer(target: McpHub, options?: ToolOptions): McpServer {
@@ -218,6 +248,7 @@ if (transportMode === 'http') {
 
 	// Only over the pipe: whoever is on the other end started us and runs as the user already.
 	// The HTTP port is open to every program on the machine, so it gets no access to the disk.
-	const server = createMcpServer(owns ? hub : new RemoteHub(origin), { readLocalFile })
+	const options = uploadRoots.length ? { readLocalFile } : {}
+	const server = createMcpServer(owns ? hub : new RemoteHub(origin), options)
 	await server.connect(new StdioServerTransport())
 }

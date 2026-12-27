@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Messages**: search, edit, delete, pin and react, in channels and task comments. Messages carry `edited`, `pinned`, `reactions` and `files`.
 - **Calendar**: list, create, update, answer and delete events, and set a personal reminder.
 - **GitHub**: link or create a branch, list branches, repositories and what can be linked, and the pull requests that wait for the user.
-- **Files**: `jemi_read_file` hands images and text files to the assistant, `jemi_upload_file` uploads for a task body, a message or a document, `jemi_delete_file` deletes. Over stdio a file can be uploaded by its path.
+- **Files**: `jemi_read_file` hands images and text files to the assistant, `jemi_upload_file` uploads for a task body, a message or a document, `jemi_delete_file` deletes. Over stdio a file can also be uploaded by its path, from the folders listed in `JEMI_MCP_UPLOAD_ROOTS`; without it the disk is out of reach.
 
 ### Bug Fixes
 
