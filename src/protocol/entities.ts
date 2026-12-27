@@ -29,7 +29,7 @@ export type TMcpChannel = {
 	encryptionMode: 'NONE' | 'PROJECT' | 'CHANNEL'
 	/** See `TMcpProject.readable`. Tasks, boards and messages of an unreadable channel are off limits. */
 	readable: boolean
-	type: 'TEXT' | 'BOARDS' | 'VOICE' | 'MEETING'
+	type: 'TEXT' | 'BOARDS' | 'VOICE' | 'MEETING' | 'DOCUMENT'
 	identifier: string | null
 	categoryTitle: string | null
 }
@@ -41,10 +41,19 @@ export type TMcpMember = {
 	online: boolean
 }
 
+export type TMcpProjectMember = TMcpMember & {
+	/** The connected user — whom "me" and "my tasks" mean. */
+	me: boolean
+}
+
+/** What a board means for its tasks. `DONE` and `NOT_PLANNED` close them, whatever the board is called. */
+export type TMcpStage = 'BACKLOG' | 'TODO' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE' | 'NOT_PLANNED'
+
 export type TMcpBoard = {
 	id: string
 	channelId: string
 	title: string
+	stage: TMcpStage
 	position: number
 	taskCount: number
 }
@@ -105,16 +114,41 @@ export type TMcpTask = TMcpTaskSummary & {
 	 */
 	commentCount: number
 	githubLinks: TMcpGithubLink[]
+	relations: TMcpTaskRelation[]
 	createdAt: string
 	updatedAt: string
 }
 
-/** A pull request or issue tied to a task by the GitHub integration. */
+/** What the other task is to this one: `BLOCKED_BY` — this task waits for the other. */
+export type TMcpRelationKind = 'PARENT' | 'SUBTASK' | 'BLOCKED_BY' | 'BLOCKING' | 'RELATED'
+
+/**
+ * A relationship seen from one of its two tasks. It is stored once: the other task shows the same
+ * one with the opposite kind. Tasks in channels the user cannot see are left out.
+ */
+export type TMcpTaskRelation = {
+	id: string
+	kind: TMcpRelationKind
+	task: {
+		id: string
+		key: string | null
+		/** Empty when the task is in a channel that is encrypted and out of reach. */
+		title: string
+		channelId: string
+		boardId: string
+		stage: TMcpStage
+	}
+}
+
+/** A pull request, issue or branch tied to a task by the GitHub integration. */
 export type TMcpGithubLink = {
 	id: string
 	taskId: string
-	kind: 'pull_request' | 'issue'
+	kind: 'pull_request' | 'issue' | 'branch'
 	repoFullName: string
+	/** Branch name; empty for a pull request or issue. */
+	ref: string
+	/** 0 for a branch. */
 	number: number
 	title: string
 	url: string

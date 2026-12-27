@@ -17,6 +17,12 @@ const dictionaryKind = z
 
 const channelId = z.string().describe('Channel id, from jemi_list_channels')
 
+const stage = z
+	.enum(['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE', 'NOT_PLANNED'])
+	.describe(
+		'What the board means for its tasks. DONE and NOT_PLANNED close them. Board titles are free text, so go by the stage, not the title.'
+	)
+
 const confirmation = z
 	.string()
 	.min(1)
@@ -104,7 +110,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		{
 			title: 'List channels',
 			description:
-				'List channels in a project. BOARDS channels hold tasks, TEXT channels hold chat. A channel with readable: false is encrypted — its tasks, boards and messages are out of reach here.',
+				'List channels in a project. BOARDS channels hold tasks, TEXT channels hold chat, DOCUMENT channels hold one shared document that cannot be read here yet. A channel with readable: false is encrypted — its tasks, boards and messages are out of reach here.',
 			inputSchema: { projectId: z.string() }
 		},
 		({ projectId }) => run('context.channels', { projectId })
@@ -114,7 +120,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		'jemi_list_members',
 		{
 			title: 'List members',
-			description: 'List project members. Use their ids when assigning tasks.',
+			description: 'List project members. Use their ids when assigning tasks. The one with me: true is the connected user.',
 			inputSchema: { projectId: z.string() }
 		},
 		({ projectId }) => run('context.members', { projectId })
@@ -163,7 +169,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		'jemi_list_boards',
 		{
 			title: 'List boards',
-			description: 'List boards (columns) of a BOARDS channel, in display order.',
+			description: 'List boards (columns) of a BOARDS channel, in display order, each with its stage.',
 			inputSchema: { channelId }
 		},
 		({ channelId }) => run('board.list', { channelId })
@@ -173,9 +179,10 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		'jemi_create_board',
 		{
 			title: 'Create board',
-			inputSchema: { channelId, title: z.string().min(1) }
+			description: 'Adds a board at the end of the channel. Without a stage it is TODO.',
+			inputSchema: { channelId, title: z.string().min(1), stage: stage.optional() }
 		},
-		({ channelId, title }) => run('board.create', { channelId, title })
+		(params) => run('board.create', params)
 	)
 
 	server.registerTool(
@@ -185,6 +192,17 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 			inputSchema: { boardId: z.string(), channelId, title: z.string().min(1) }
 		},
 		({ boardId, channelId, title }) => run('board.rename', { boardId, channelId, title })
+	)
+
+	server.registerTool(
+		'jemi_set_board_stage',
+		{
+			title: 'Set board stage',
+			description:
+				'Change what a board means for its tasks. Moving a board to or from DONE or NOT_PLANNED closes or reopens every task on it.',
+			inputSchema: { boardId: z.string(), channelId, stage }
+		},
+		({ boardId, channelId, stage }) => run('board.stage', { boardId, channelId, stage })
 	)
 
 	server.registerTool(
@@ -218,6 +236,12 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 					.array(z.enum(['priority', 'difficulty', 'dueDate', 'tags', 'members']))
 					.optional()
 					.describe('Keep only tasks where these are unset, e.g. ["priority"]'),
+				stages: z
+					.array(stage)
+					.optional()
+					.describe('Keep tasks on boards of these stages. Leave out DONE and NOT_PLANNED for open tasks.'),
+				mine: z.boolean().optional().describe('Keep tasks assigned to the connected user'),
+				dueBefore: z.string().optional().describe('Keep tasks due before this ISO 8601 date'),
 				detail: z
 					.enum(['brief', 'full'])
 					.optional()
@@ -234,7 +258,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		{
 			title: 'Get task',
 			description:
-				'Full task including its body, its linked pull requests and how many comments it has. The body comes back as markdown by default. When commentCount is above zero, read the thread with jemi_read_task_comments before changing anything — the discussion usually says why the task is the way it is.',
+				'Full task including its body, its linked pull requests, its relationships to other tasks (parent, sub-tasks, blockers) and how many comments it has. The body comes back as markdown. When commentCount is above zero, read the thread with jemi_read_task_comments before changing anything — the discussion usually says why the task is the way it is.',
 			inputSchema: { taskId: z.string() }
 		},
 		({ taskId }) => run('task.get', { taskId })
@@ -366,6 +390,45 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		({ taskIds, confirmation }) => run('task.delete_many', { taskIds, confirmation })
 	)
 
+	// -------------------------------------------------------------- relations
+
+	server.registerTool(
+		'jemi_add_task_relations',
+		{
+			title: 'Relate tasks',
+			description:
+				'Set how tasks relate: parent and sub-tasks, blockers, or simply related. The tasks may be in different channels of one project. Rules: a task has one parent, and a new PARENT replaces the old one; a sub-task cannot have sub-tasks of its own; two tasks cannot block each other. Existing relationships are in jemi_get_task. Returns every relationship of the task.',
+			inputSchema: {
+				taskId: z.string().describe('The task to describe'),
+				kind: z
+					.enum(['PARENT', 'SUBTASK', 'BLOCKED_BY', 'BLOCKING', 'RELATED'])
+					.describe(
+						'What taskIds are to taskId. SUBTASK: they become its sub-tasks. PARENT: the one id given becomes its parent. BLOCKED_BY: taskId waits for them. BLOCKING: they wait for taskId.'
+					),
+				taskIds: z
+					.array(z.string())
+					.min(1)
+					.max(100)
+					.describe('Ids of the other tasks, not their numbers. Exactly one for PARENT.')
+			}
+		},
+		({ taskId, kind, taskIds }) => run('relation.add', { taskId, kind, taskIds })
+	)
+
+	server.registerTool(
+		'jemi_remove_task_relation',
+		{
+			title: 'Remove a task relationship',
+			description:
+				'Removes one relationship from both tasks; the tasks themselves stay. Returns the relationships that are left.',
+			inputSchema: {
+				taskId: z.string(),
+				relationId: z.string().describe('Relationship id, from the relations of jemi_get_task')
+			}
+		},
+		({ taskId, relationId }) => run('relation.remove', { taskId, relationId })
+	)
+
 	// ----------------------------------------------------------------- github
 
 	server.registerTool(
@@ -436,7 +499,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		{
 			title: 'Comment on a task',
 			description:
-				'Post a comment on a task as the connected user. Use this to say something about a task — editing the task body would overwrite its description. Pass "content" for plain text or "document" for formatting.',
+				'Post a comment on a task as the connected user. Use this to say something about a task — editing the task body would overwrite its description.',
 			inputSchema: { taskId: z.string(), ...messageBody }
 		},
 		({ taskId, content }) => run('comment.add', { taskId, content })
@@ -459,7 +522,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		{
 			title: 'Send message',
 			description:
-				'Post a message to a channel as the connected user. Pass "content" for plain text or "document" for formatting.',
+				'Post a message to a channel as the connected user.',
 			inputSchema: { channelId, ...messageBody }
 		},
 		({ channelId, content }) => run('chat.send', { channelId, content })
@@ -470,7 +533,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		{
 			title: 'Rich text format reference',
 			description:
-				'The node and mark names accepted in a "tiptap" document. Read this once before writing formatted text — writing markdown into a plain-text field produces literal asterisks.',
+				'The markdown each surface accepts, with the Jemi syntax for mentions, colour and attachments. Read this once before writing formatted text.',
 			inputSchema: {
 				surface: z
 					.enum(['task', 'comment', 'message'])

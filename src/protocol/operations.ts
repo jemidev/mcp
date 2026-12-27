@@ -5,12 +5,15 @@ import type {
 	TMcpDictionaryKind,
 	TMcpDocument,
 	TMcpGithubLink,
-	TMcpMember,
 	TMcpMessage,
 	TMcpProject,
 	TMcpProjectDetail,
+	TMcpProjectMember,
+	TMcpRelationKind,
+	TMcpStage,
 	TMcpTask,
 	TMcpTaskBrief,
+	TMcpTaskRelation,
 	TMcpTaskSummary
 } from './entities'
 
@@ -61,6 +64,12 @@ export type TMcpTaskFilter = {
 	memberIds?: string[]
 	/** Keep only tasks where these fields are unset — "everything without a priority". */
 	missing?: Array<'priority' | 'difficulty' | 'dueDate' | 'tags' | 'members'>
+	/** Keep tasks on boards of these stages — "everything still open". */
+	stages?: TMcpStage[]
+	/** Keep tasks assigned to the connected user. */
+	mine?: boolean
+	/** Keep tasks due before this ISO 8601 date. */
+	dueBefore?: string
 	/** `brief` (default) omits tags, assignees, priority and difficulty. */
 	detail?: 'brief' | 'full'
 	limit?: number
@@ -80,11 +89,15 @@ export type TMcpOperations = {
 	'context.projects': { params: Record<string, never>; result: TMcpProject[] }
 	'context.project': { params: { projectId: string }; result: TMcpProjectDetail }
 	'context.channels': { params: { projectId: string }; result: TMcpChannel[] }
-	'context.members': { params: { projectId: string }; result: TMcpMember[] }
+	'context.members': { params: { projectId: string }; result: TMcpProjectMember[] }
 
 	'board.list': { params: { channelId: string }; result: TMcpBoard[] }
-	'board.create': { params: { channelId: string; title: string }; result: TMcpBoard }
+	'board.create': { params: { channelId: string; title: string; stage?: TMcpStage }; result: TMcpBoard }
 	'board.rename': { params: { boardId: string; channelId: string; title: string }; result: TMcpBoard }
+	'board.stage': {
+		params: { boardId: string; channelId: string; stage: TMcpStage }
+		result: TMcpBoard
+	}
 	'board.delete': { params: Confirmed<{ boardId: string }>; result: { id: string } }
 
 	'channel.create': {
@@ -135,6 +148,16 @@ export type TMcpOperations = {
 	}
 	'task.delete': { params: Confirmed<{ taskId: string }>; result: { id: string } }
 	'task.delete_many': { params: Confirmed<{ taskIds: string[] }>; result: { ids: string[] } }
+
+	/** `taskIds` become `kind` of `taskId`. Both return every relationship of `taskId`. */
+	'relation.add': {
+		params: { taskId: string; kind: TMcpRelationKind; taskIds: string[] }
+		result: TMcpTaskRelation[]
+	}
+	'relation.remove': {
+		params: { taskId: string; relationId: string }
+		result: TMcpTaskRelation[]
+	}
 
 	'github.links': { params: { taskId: string }; result: TMcpGithubLink[] }
 	'github.link': {

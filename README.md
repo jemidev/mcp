@@ -55,7 +55,7 @@ could lie.
 
 ## Tools
 
-34 tools covering projects, channels, tasks, documents, comments, chat, dictionaries (tags,
+40 tools covering projects, channels, boards, tasks and their relationships, documents, comments, chat, dictionaries (tags,
 priorities, difficulties) and members. Ids are opaque, so resolve them first —
 `jemi_list_projects` → `jemi_list_channels` — before acting. The exception is a task number
 like `ALP-0254`: `jemi_find_task_by_key` resolves it in one call.

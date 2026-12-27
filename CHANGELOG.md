@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.5.0] - Unreleased
+
+### Features
+
+- **Task relationships**: `jemi_add_task_relations` and `jemi_remove_task_relation` set parents, sub-tasks, blockers and related tasks; `jemi_get_task` returns them in `relations`.
+- **Board stages**: boards carry `stage`, `jemi_create_board` accepts one and `jemi_set_board_stage` changes it, so an assistant no longer guesses from the title which board closes a task.
+- **`jemi_list_tasks` filters**: `stages`, `mine` and `dueBefore`. `jemi_list_members` marks the connected user with `me`.
+
+### Bug Fixes
+
+- Linked branches are typed as such: `githubLinks` have the kind `branch` and carry `ref`.
+- `DOCUMENT` channels are part of the protocol.
+- Tool descriptions no longer mention the TipTap format and the `document` parameter that v0.2.0 removed.
+
 ## [v0.3.0] - 2026-08-08
 
 ### Features
@@ -41,6 +55,7 @@ Initial release. An MCP server that runs on your machine and forwards every oper
 browser tab over a local WebSocket bridge — the tab holds the encryption keys, the server holds
 nothing.
 
+[v0.5.0]: https://github.com/jemidev/mcp/compare/v0.4.0...v0.5.0
 [v0.3.0]: https://github.com/jemidev/mcp/compare/v0.2.0...v0.3.0
 [v0.2.0]: https://github.com/jemidev/mcp/compare/v0.1.0...v0.2.0
 [v0.1.0]: https://github.com/jemidev/mcp/releases/tag/v0.1.0
