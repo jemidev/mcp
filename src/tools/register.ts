@@ -51,7 +51,7 @@ const thread = {
 	taskId: z.string().optional().describe('For a comment on a task')
 }
 
-const emoji = z.string().min(1).describe('The emoji character itself, e.g. 👍')
+const emoji = z.string().min(1).max(32).describe('The emoji character itself, e.g. 👍')
 const on = z.boolean().describe('true adds the reaction of the connected user, false removes it')
 
 const instant = z
@@ -563,7 +563,7 @@ export function registerTools(server: McpServer, hub: McpHub, options: ToolOptio
 		{
 			title: 'Duplicate task',
 			description:
-				'Copies a task: title, body, due date, assignees, tags, priority and difficulty. In another channel the copy has no tags, priority and difficulty, for they belong to the channel. Comments and relationships are not copied.',
+				'Copies a task: title, body, due date, assignees, tags, priority and difficulty. In another channel the copy has no tags, priority and difficulty, for they belong to the channel. Comments and relationships are not copied. Attachments still belong to the original: deleting it breaks them in the copy, so never delete the original of a task whose body has jemi: attachments. To move a task, use jemi_move_task_to_channel.',
 			inputSchema: {
 				taskId: z.string(),
 				boardId: z
