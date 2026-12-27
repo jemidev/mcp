@@ -1,5 +1,6 @@
 import {
 	MCP_OPERATION_TIMEOUT_MS,
+	MCP_UPLOAD_TIMEOUT_MS,
 	MCP_PROTOCOL_VERSION,
 	parseFrame,
 	type TMcpBridgeFrame,
@@ -120,7 +121,7 @@ export class BridgeHub implements BridgeTarget {
 			const timer = setTimeout(() => {
 				this.pending.delete(id)
 				reject(new McpError({ code: 'TIMEOUT', message: `Operation ${op} timed out` }))
-			}, MCP_OPERATION_TIMEOUT_MS)
+			}, op === 'file.upload' ? MCP_UPLOAD_TIMEOUT_MS : MCP_OPERATION_TIMEOUT_MS)
 			this.pending.set(id, { resolve, reject, timer })
 		})
 

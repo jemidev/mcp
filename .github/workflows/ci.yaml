@@ -24,5 +24,8 @@ jobs:
             - name: Check types
               run: bun run check-types
 
+            - name: Test
+              run: bun test
+
             - name: Build
               run: bun run build

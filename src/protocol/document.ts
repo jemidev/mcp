@@ -2,6 +2,8 @@
 // stores; the rest gets a Jemi spelling, so that a body can be read, edited and written back
 // without losing whatever it held before.
 
+import type { TMcpFile } from './entities'
+
 export type TMcpDocumentSurface = 'task' | 'comment' | 'message'
 
 const COMMON = `CommonMark + GFM:
@@ -36,7 +38,7 @@ Bold, italic, underline and strike combine freely. Inline code does not — it i
 backticks around **text** keep the asterisks literal instead of making it bold.`
 
 const TASK_ONLY = `
-Task bodies also take:
+Task bodies and channel documents also take:
 
   ---                                  horizontal rule
   <red>text</red>                      colour by name: brown slate zinc red orange amber
@@ -49,12 +51,30 @@ Attachments already in the body appear as id references:
   ![favicon.png](jemi:image/ym1fr33qe1iijqeejtorveao)
   same for jemi:video/, jemi:audio/, and [name](jemi:file/ID)
 
-You cannot upload anything, so never invent one of these. Keep the ones you find exactly as
-they are — deleting the line deletes the user's attachment from the task.`
+Never invent one of these. To add a file, call jemi_upload_file and paste the "reference" it
+returns on a line of its own; to look at one, call jemi_read_file with the ID. Keep the ones you
+find exactly as they are — deleting the line deletes the user's attachment.`
 
 const CHAT_ONLY = `
 Comments and chat messages do NOT support horizontal rules or coloured text. Anything the
-surface has no node for is dropped when the message is stored.`
+surface has no node for is dropped when the message is stored. Files are not written in the text:
+upload them with jemi_upload_file and pass their ids as fileIds.`
+
+/** How a task body or channel document embeds an uploaded file. */
+export function fileReference(file: TMcpFile): string {
+	const type = file.mimeType.split('/')[0]
+	const name = file.name.replace(/[\[\]\\]/g, '_')
+	const media = type === 'image' || type === 'video' || type === 'audio'
+	const query = new URLSearchParams()
+	// Brackets would end the label early, so the real name goes along in the query
+	if (name !== file.name) query.set('fileName', file.name)
+	if (!media) {
+		query.set('fileSize', String(file.size))
+		query.set('mimeType', file.mimeType)
+	}
+	const suffix = query.size ? `?${query}` : ''
+	return `${media ? '!' : ''}[${name}](jemi:${media ? type : 'file'}/${file.id}${suffix})`
+}
 
 /** The syntax reference for one surface. Chat runs a narrower schema than task bodies. */
 export function documentFormatGuide(surface: TMcpDocumentSurface = 'task'): string {

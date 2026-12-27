@@ -1,6 +1,8 @@
-[![npm](https://img.shields.io/npm/v/@jemidev/mcp?color=cb3837&logo=npm)](https://www.npmjs.com/package/@jemidev/mcp)
-
 # @jemidev/mcp
+
+[![npm version](https://img.shields.io/npm/v/%40jemidev%2Fmcp?logo=npm&color=cb3837)](https://www.npmjs.com/package/@jemidev/mcp)
+[![CI](https://github.com/jemidev/mcp/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/jemidev/mcp/actions/workflows/ci.yaml)
+[![License: MIT](https://img.shields.io/npm/l/%40jemidev%2Fmcp)](./LICENSE)
 
 MCP server for Jemi. It lets an AI assistant - Claude Code, Codex, Cursor, and anything else that speaks the Model Context Protocol - read and edit your Jemi projects.
 
@@ -48,6 +50,7 @@ a pipe and gets stdio, a human typing the command in a terminal gets the HTTP se
 | `JEMI_MCP_PORT` | `4401` | Port the browser bridge lives on. Change it in your client config too. |
 | `JEMI_MCP_TRANSPORT` | — | `stdio` or `http`, overriding the TTY check. Same as the flags. |
 | `JEMI_MCP_ALLOWED_ORIGINS` | `https://app.jemi.dev` | Comma-separated origins allowed to attach a bridge. |
+| `JEMI_MCP_UPLOAD_ROOTS` | — | Folders `jemi_upload_file` may take files from by path, separated like `PATH`. Unset, it cannot read your disk. stdio only. |
 
 The origin allowlist matters: without it any page you visit could connect to the local port and
 feed your assistant fabricated project data. It could not read anything — it has no keys — but it
@@ -55,7 +58,8 @@ could lie.
 
 ## Tools
 
-34 tools covering projects, channels, tasks, documents, comments, chat, dictionaries (tags,
+92 tools covering projects, channels and categories, boards, tasks with their relationships and
+history, documents, comments, chat, files, calendar, automations, GitHub links, dictionaries (tags,
 priorities, difficulties) and members. Ids are opaque, so resolve them first —
 `jemi_list_projects` → `jemi_list_channels` — before acting. The exception is a task number
 like `ALP-0254`: `jemi_find_task_by_key` resolves it in one call.
@@ -70,8 +74,16 @@ Task bodies, comments and chat messages are markdown — CommonMark and GFM, plu
 for what markdown lacks (underline, colour, mentions, attachments). `jemi_document_format`
 returns the syntax each surface accepts.
 
-Destructive tools (deleting a task, a channel, a dictionary entry) require a `confirmation`
-argument that the assistant must get from you in words. That is a guardrail against an
+Automations are written as a graph of nodes and edges. `jemi_list_automation_nodes` explains the
+format and finds node types, `jemi_describe_automation_nodes` lists their fields and the data they
+provide, and `jemi_create_automation` refuses a graph that could not work and says why. A new
+automation is off: `jemi_test_automation` previews it without changing anything, and
+`jemi_enable_automation` turns it on. These tools need a project administrator and the Automations
+extension.
+
+Destructive tools (deleting a task, a channel, a dictionary entry) and those that let an automation
+act (turning it on, starting it, a live test) require a `confirmation` argument that the assistant
+must get from you in words. That is a guardrail against an
 over-eager agent, not a security boundary.
 
 ## Bridge protocol
@@ -93,6 +105,7 @@ bun install
 bun run dev          # watch mode, from source
 bun run build        # bundles dist/ for Node
 bun run check-types
+bun test
 ```
 
 The runtime is plain Node (`node:http` + `ws`) so the package works under `npx` as well as
