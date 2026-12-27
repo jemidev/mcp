@@ -31,7 +31,18 @@ export type TMcpChannel = {
 	readable: boolean
 	type: 'TEXT' | 'BOARDS' | 'VOICE' | 'MEETING' | 'DOCUMENT'
 	identifier: string | null
+	categoryId: string | null
 	categoryTitle: string | null
+}
+
+/** A group of channels in the sidebar. */
+export type TMcpCategory = {
+	id: string
+	projectId: string
+	/** Empty when the project is encrypted and out of reach. */
+	title: string
+	/** Channels of the category the user can see, in display order. */
+	channelIds: string[]
 }
 
 export type TMcpMember = {
@@ -113,10 +124,45 @@ export type TMcpTask = TMcpTaskSummary & {
 	 * threads for every card of a listing is a cost the whole board would pay.
 	 */
 	commentCount: number
+	/** Votes, when the channel rates tasks. `mine` is the vote of the connected user, 0 for none. */
+	votes: { up: number; down: number; mine: 1 | -1 | 0 }
+	reactions: TMcpReaction[]
 	githubLinks: TMcpGithubLink[]
 	relations: TMcpTaskRelation[]
 	createdAt: string
 	updatedAt: string
+}
+
+/** One emoji on a task or message, with everyone who used it counted together. */
+export type TMcpReaction = {
+	emoji: string
+	count: number
+	/** The connected user is one of them. */
+	mine: boolean
+}
+
+/** A task assigned to the connected user, from any project. */
+export type TMcpMyTask = {
+	id: string
+	key: string | null
+	title: string
+	projectId: string
+	projectTitle: string
+	channelId: string
+	boardId: string
+	stage: TMcpStage
+	dueDate: string | null
+	priority: string | null
+	updatedAt: string
+}
+
+/** A saved version of a task body or a channel document. */
+export type TMcpSnapshot = {
+	id: string
+	createdAt: string
+	/** `AUTO` — saved while people edited, `SAFETY` — before a restore, `MANUAL` — saved by hand. */
+	kind: 'AUTO' | 'SAFETY' | 'MANUAL'
+	authorName: string | null
 }
 
 /** What the other task is to this one: `BLOCKED_BY` — this task waits for the other. */
@@ -167,6 +213,95 @@ export type TMcpMessage = {
 	authorName: string
 	/** Markdown, the same dialect `content` accepts when posting. */
 	content: string
+	edited: boolean
+	pinned: boolean
+	reactions: TMcpReaction[]
+	files: TMcpFile[]
 	createdAt: string
 	updatedAt: string
+}
+
+export type TMcpFile = {
+	id: string
+	/** Empty when the name is encrypted and out of reach. */
+	name: string
+	mimeType: string
+	/** Size of what is stored, in bytes. */
+	size: number
+}
+
+/** A file with its content, when it is of a kind and size an assistant can take in. */
+export type TMcpFileContent = TMcpFile & {
+	/** Text files. `truncated` tells whether there was more. */
+	text: string | null
+	truncated: boolean
+	/** Images. */
+	base64: string | null
+	/** Short-lived download link, when whoever runs the operation can give one. */
+	url: string | null
+}
+
+export type TMcpEventKind = 'meeting' | 'voice' | 'other'
+export type TMcpEventRepeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'
+export type TMcpEventAnswer = 'going' | 'maybe' | 'declined'
+
+export type TMcpEvent = {
+	id: string
+	projectId: string
+	title: string
+	description: string | null
+	kind: TMcpEventKind
+	/** First occurrence, for an event that repeats. */
+	startsAt: string
+	endsAt: string
+	allDay: boolean
+	repeat: TMcpEventRepeat
+	/** Every N days, weeks, months or years. */
+	repeatEvery: number
+	repeatUntil: string | null
+	/** Minutes before the start, for everyone invited. */
+	reminders: number[]
+	/** Nobody is invited; whoever answers takes part. */
+	open: boolean
+	voiceChannelId: string | null
+	memberIds: string[]
+	/** Roles invited as a whole. */
+	roleIds: string[]
+	answers: Array<{ memberId: string; answer: TMcpEventAnswer }>
+}
+
+/** A pull request that waits for the connected user. */
+export type TMcpMyPull = {
+	/** `review` — asked to review, `changes` — changes requested on theirs, `closed` — theirs closed unmerged. */
+	reason: 'review' | 'changes' | 'closed'
+	repoFullName: string
+	number: number
+	title: string
+	url: string
+	state: string
+	draft: boolean
+	authorLogin: string
+	projectId: string
+	taskId: string
+	taskKey: string | null
+}
+
+/** An open pull request or issue that can be linked to a task. */
+export type TMcpGithubLinkable = {
+	kind: 'pull_request' | 'issue'
+	repoFullName: string
+	number: number
+	title: string
+	url: string
+	draft: boolean
+	authorLogin: string | null
+}
+
+export type TMcpGithubRepositories = {
+	/** The GitHub extension is on in the project. */
+	enabled: boolean
+	/** Whether the user may see the list below; it is empty for everyone else. */
+	canManage: boolean
+	/** Repositories connected to the project, as owner/repo. */
+	repositories: string[]
 }

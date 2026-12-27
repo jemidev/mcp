@@ -5,13 +5,21 @@ import {
 	type Server as HttpServer,
 	type ServerResponse
 } from 'node:http'
+import { readFile, stat } from 'node:fs/promises'
+import { basename, isAbsolute } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { WebSocketServer } from 'ws'
 
-import { MCP_DEFAULT_HTTP_PORT, type TMcpOperationName, type TMcpParams } from '../protocol'
-import { MCP_INSTRUCTIONS, McpError, registerTools, type McpHub } from '../tools'
+import { MCP_DEFAULT_HTTP_PORT, MCP_MAX_UPLOAD_BYTES, type TMcpOperationName, type TMcpParams } from '../protocol'
+import {
+	MCP_INSTRUCTIONS,
+	McpError,
+	registerTools,
+	type McpHub,
+	type ToolOptions
+} from '../tools'
 import { BridgeHub, RemoteHub } from './bridge'
 import { VERSION } from './version'
 
@@ -45,14 +53,24 @@ const transportMode =
 
 const hub = new BridgeHub()
 
-function createMcpServer(target: McpHub): McpServer {
+async function readLocalFile(path: string): Promise<{ name: string; bytes: Uint8Array }> {
+	const refuse = (message: string) => new McpError({ code: 'INVALID_PARAMS', message })
+	if (!isAbsolute(path)) throw refuse('The path must be absolute.')
+	const info = await stat(path).catch(() => null)
+	if (!info?.isFile()) throw refuse(`There is no file at ${path}`)
+	// Checked before reading: a log of several gigabytes should not end up in memory
+	if (info.size > MCP_MAX_UPLOAD_BYTES) throw refuse('The file is too large.')
+	return { name: basename(path), bytes: await readFile(path) }
+}
+
+function createMcpServer(target: McpHub, options?: ToolOptions): McpServer {
 	const server = new McpServer(
 		{ name: 'jemi', version: VERSION },
 		{
 			instructions: MCP_INSTRUCTIONS.local
 		}
 	)
-	registerTools(server, target)
+	registerTools(server, target, options)
 	return server
 }
 
@@ -198,6 +216,8 @@ if (transportMode === 'http') {
 		console.error(`[jemi-mcp] stdio, holding the browser bridge on ${origin}`)
 	}
 
-	const server = createMcpServer(owns ? hub : new RemoteHub(origin))
+	// Only over the pipe: whoever is on the other end started us and runs as the user already.
+	// The HTTP port is open to every program on the machine, so it gets no access to the disk.
+	const server = createMcpServer(owns ? hub : new RemoteHub(origin), { readLocalFile })
 	await server.connect(new StdioServerTransport())
 }

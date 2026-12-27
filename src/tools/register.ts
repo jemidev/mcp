@@ -1,14 +1,23 @@
-import type { TMcpOperationName, TMcpParams } from '../protocol'
+import type { TMcpFileContent, TMcpOperationName, TMcpParams, TMcpThread } from '../protocol'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 
-import { documentFormatGuide } from '../protocol'
+import { documentFormatGuide, fileReference, MCP_MAX_UPLOAD_BYTES } from '../protocol'
 
 import { McpError, type McpHub } from './hub'
 
 type ToolResult = {
-	content: { type: 'text'; text: string }[]
+	content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>
 	isError?: boolean
+}
+
+/** What only some hosts can offer. */
+export type ToolOptions = {
+	/**
+	 * Reads a file from the disk of the machine the tools run on. Given only by the local server:
+	 * on the Jemi server the disk is not the user's, and nobody may read it through a tool.
+	 */
+	readLocalFile?: (path: string) => Promise<{ name: string; bytes: Uint8Array }>
 }
 
 const dictionaryKind = z
@@ -36,7 +45,48 @@ const document = z
 		'Markdown. CommonMark + GFM, plus Jemi syntax for what markdown lacks: ++underline++, @memberId mentions, <red>coloured</red> or <#b53636>coloured</#b53636>. Emoji are written as the character itself (🚀), never as a :shortcode:. Call jemi_document_format once for the full list.'
 	)
 
+/** Where a message is. Exactly one of the two, checked by `threadOf`. */
+const thread = {
+	channelId: channelId.optional().describe('For a message in a channel'),
+	taskId: z.string().optional().describe('For a comment on a task')
+}
+
+const emoji = z.string().min(1).describe('The emoji character itself, e.g. 👍')
+const on = z.boolean().describe('true adds the reaction of the connected user, false removes it')
+
+const instant = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(Z|[+-]\d{2}:?\d{2})$/, 'Needs an ISO 8601 time with an offset')
+	.describe("ISO 8601 with the offset of the user's time zone, e.g. 2026-01-10T15:00:00+02:00")
+
+/** Fields shared by event create and update. */
+const eventFields = {
+	description: z.string().nullish().describe('Plain text'),
+	kind: z.enum(['meeting', 'voice', 'other']).optional().describe('voice takes place in voiceChannelId'),
+	allDay: z
+		.boolean()
+		.optional()
+		.describe('Give startsAt as the start of the first day and endsAt as the end of the last'),
+	repeat: z.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']).optional(),
+	repeatEvery: z.number().int().min(1).max(99).optional().describe('Every N days, weeks, …'),
+	repeatUntil: instant.nullish(),
+	reminders: z
+		.array(z.number().int().min(0).max(10_080))
+		.max(5)
+		.optional()
+		.describe('Minutes before the start, for everyone invited'),
+	open: z.boolean().optional().describe('No invites: whoever answers takes part'),
+	voiceChannelId: z.string().nullish(),
+	memberIds: z.array(z.string()).optional().describe('Invited members, from jemi_list_members'),
+	roleIds: z.array(z.string()).optional().describe('Roles invited as a whole')
+}
+
 const messageBody = {
+	fileIds: z
+		.array(z.string())
+		.max(20)
+		.optional()
+		.describe('Attachments: files from jemi_upload_file uploaded with channelId'),
 	content: document.describe(
 		'The message, as markdown — **bold**, lists, quotes, @memberId mentions and emoji written as the character itself (🚀, never a :shortcode:) all work. Comments and chat take a narrower set than task bodies: no horizontal rules, no colour.'
 	)
@@ -60,6 +110,22 @@ function ok(value: unknown): ToolResult {
 	return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
 }
 
+/** An image goes to the assistant as an image, not as a wall of base64. */
+function file({ base64, ...rest }: TMcpFileContent): ToolResult {
+	const result = ok(rest)
+	if (base64) result.content.push({ type: 'image', data: base64, mimeType: rest.mimeType })
+	return result
+}
+
+function invalid(message: string): McpError {
+	return new McpError({ code: 'INVALID_PARAMS', message })
+}
+
+function threadOf({ channelId, taskId }: TMcpThread): TMcpThread {
+	if (Boolean(channelId) === Boolean(taskId)) throw invalid('Give either channelId or taskId.')
+	return channelId ? { channelId } : { taskId }
+}
+
 function fail(error: unknown): ToolResult {
 	const detail =
 		error instanceof McpError
@@ -70,13 +136,22 @@ function fail(error: unknown): ToolResult {
 	return { content: [{ type: 'text', text: detail }], isError: true }
 }
 
-export function registerTools(server: McpServer, hub: McpHub): void {
+export function registerTools(server: McpServer, hub: McpHub, options: ToolOptions = {}): void {
 	const run = async <K extends TMcpOperationName>(
 		op: K,
 		params: TMcpParams<K>
 	): Promise<ToolResult> => {
 		try {
 			return ok(await hub.call(op, params))
+		} catch (error) {
+			return fail(error)
+		}
+	}
+
+	/** For tools that check their arguments or shape the result themselves. */
+	const guarded = async (work: () => Promise<ToolResult>): Promise<ToolResult> => {
+		try {
+			return await work()
 		} catch (error) {
 			return fail(error)
 		}
@@ -110,7 +185,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 		{
 			title: 'List channels',
 			description:
-				'List channels in a project. BOARDS channels hold tasks, TEXT channels hold chat, DOCUMENT channels hold one shared document that cannot be read here yet. A channel with readable: false is encrypted — its tasks, boards and messages are out of reach here.',
+				'List channels in a project. BOARDS channels hold tasks, TEXT channels hold chat, DOCUMENT channels hold one shared document, see jemi_read_document. A channel with readable: false is encrypted — its tasks, boards and messages are out of reach here.',
 			inputSchema: { projectId: z.string() }
 		},
 		({ projectId }) => run('context.channels', { projectId })
@@ -135,7 +210,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 			inputSchema: {
 				projectId: z.string(),
 				title: z.string().min(1),
-				type: z.enum(['TEXT', 'BOARDS']),
+				type: z.enum(['TEXT', 'BOARDS', 'DOCUMENT']),
 				categoryId: z.string().optional(),
 				encryptionMode: z.enum(['NONE', 'PROJECT', 'CHANNEL']).optional()
 			}
@@ -161,6 +236,134 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 			inputSchema: { channelId, confirmation }
 		},
 		({ channelId, confirmation }) => run('channel.delete', { channelId, confirmation })
+	)
+
+	server.registerTool(
+		'jemi_reorder_channels',
+		{
+			title: 'Reorder or group channels',
+			description:
+				'Puts the given channels in this order and into one category. Every channel you name ends up in that category, so pass the category they are already in to only change the order.',
+			inputSchema: {
+				projectId: z.string(),
+				channelIds: z
+					.array(z.string())
+					.min(1)
+					.describe('All channels the category should have, in the desired order'),
+				categoryId: z
+					.string()
+					.nullable()
+					.describe('From jemi_list_categories, or null for no category')
+			}
+		},
+		(params) => run('channel.reorder', params)
+	)
+
+	// ------------------------------------------------------------- categories
+
+	server.registerTool(
+		'jemi_list_categories',
+		{
+			title: 'List categories',
+			description: 'Channel categories of a project in display order, empty ones too.',
+			inputSchema: { projectId: z.string() }
+		},
+		({ projectId }) => run('category.list', { projectId })
+	)
+
+	server.registerTool(
+		'jemi_create_category',
+		{
+			title: 'Create category',
+			description: 'Adds a channel category at the end. Fill it with jemi_reorder_channels.',
+			inputSchema: { projectId: z.string(), title: z.string().min(1) }
+		},
+		(params) => run('category.create', params)
+	)
+
+	server.registerTool(
+		'jemi_rename_category',
+		{
+			title: 'Rename category',
+			inputSchema: { projectId: z.string(), categoryId: z.string(), title: z.string().min(1) }
+		},
+		(params) => run('category.rename', params)
+	)
+
+	server.registerTool(
+		'jemi_reorder_categories',
+		{
+			title: 'Reorder categories',
+			inputSchema: {
+				projectId: z.string(),
+				categoryIds: z.array(z.string()).min(1).describe('All category ids, in the desired order')
+			}
+		},
+		(params) => run('category.reorder', params)
+	)
+
+	server.registerTool(
+		'jemi_delete_category',
+		{
+			title: 'Delete category',
+			description:
+				'Deletes the category only: its channels stay, without a category. Ask the user first.',
+			inputSchema: { projectId: z.string(), categoryId: z.string(), confirmation }
+		},
+		(params) => run('category.delete', params)
+	)
+
+	// -------------------------------------------------------------- documents
+
+	server.registerTool(
+		'jemi_read_document',
+		{
+			title: 'Read a channel document',
+			description: 'The document of a DOCUMENT channel, as markdown.',
+			inputSchema: { channelId }
+		},
+		({ channelId }) => run('document.get', { channelId })
+	)
+
+	server.registerTool(
+		'jemi_write_document',
+		{
+			title: 'Write a channel document',
+			description:
+				'Replaces the whole document of a DOCUMENT channel. Read it first and send it back with your changes, or everything you leave out is gone.',
+			inputSchema: { channelId, document }
+		},
+		({ channelId, document }) => run('document.write', { channelId, document })
+	)
+
+	server.registerTool(
+		'jemi_list_history',
+		{
+			title: 'List saved versions',
+			description:
+				'Saved versions of a task body (taskId) or of a channel document (channelId), newest first.',
+			inputSchema: {
+				taskId: z.string().optional(),
+				channelId: channelId.optional().describe('A DOCUMENT channel')
+			}
+		},
+		(params) => guarded(async () => ok(await hub.call('history.list', threadOf(params))))
+	)
+
+	server.registerTool(
+		'jemi_read_history',
+		{
+			title: 'Read a saved version',
+			description:
+				'One saved version as markdown. To restore it, write it back with jemi_update_task or jemi_write_document.',
+			inputSchema: {
+				taskId: z.string().optional(),
+				channelId: channelId.optional().describe('A DOCUMENT channel'),
+				snapshotId: z.string().describe('From jemi_list_history')
+			}
+		},
+		({ snapshotId, ...params }) =>
+			guarded(async () => ok(await hub.call('history.get', { ...threadOf(params), snapshotId })))
 	)
 
 	// ----------------------------------------------------------------- boards
@@ -203,6 +406,18 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 			inputSchema: { boardId: z.string(), channelId, stage }
 		},
 		({ boardId, channelId, stage }) => run('board.stage', { boardId, channelId, stage })
+	)
+
+	server.registerTool(
+		'jemi_reorder_boards',
+		{
+			title: 'Reorder boards',
+			inputSchema: {
+				channelId,
+				boardIds: z.array(z.string()).min(1).describe('Every board of the channel, in the desired order')
+			}
+		},
+		({ channelId, boardIds }) => run('board.reorder', { channelId, boardIds })
 	)
 
 	server.registerTool(
@@ -251,6 +466,20 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 			}
 		},
 		(params) => run('task.list', params)
+	)
+
+	server.registerTool(
+		'jemi_my_tasks',
+		{
+			title: 'My tasks',
+			description:
+				'Tasks assigned to the connected user in all projects at once, most recently changed first. Closed ones are left out unless asked for.',
+			inputSchema: {
+				projectId: z.string().optional().describe('Only this project'),
+				includeClosed: z.boolean().optional()
+			}
+		},
+		(params) => run('task.mine', params)
 	)
 
 	server.registerTool(
@@ -327,6 +556,49 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 			}
 		},
 		({ updates }) => run('task.update_many', { updates })
+	)
+
+	server.registerTool(
+		'jemi_duplicate_task',
+		{
+			title: 'Duplicate task',
+			description:
+				'Copies a task: title, body, due date, assignees, tags, priority and difficulty. In another channel the copy has no tags, priority and difficulty, for they belong to the channel. Comments and relationships are not copied.',
+			inputSchema: {
+				taskId: z.string(),
+				boardId: z
+					.string()
+					.optional()
+					.describe('Where the copy goes, from jemi_list_boards. The board of the original by default.')
+			}
+		},
+		(params) => run('task.duplicate', params)
+	)
+
+	server.registerTool(
+		'jemi_vote_task',
+		{
+			title: 'Vote for a task',
+			description:
+				'Sets the vote of the connected user. Works only in channels where tasks are rated by votes.',
+			inputSchema: {
+				taskId: z.string(),
+				vote: z.enum(['up', 'down', 'none']).describe('none takes the vote back')
+			}
+		},
+		({ taskId, vote }) =>
+			run('task.vote', { taskId, value: vote === 'up' ? 1 : vote === 'down' ? -1 : 0 })
+	)
+
+	server.registerTool(
+		'jemi_react_to_task',
+		{
+			title: 'React to a task',
+			description:
+				'Adds or removes an emoji reaction on the task itself. Works only in channels where tasks take reactions; a channel may allow only some emoji.',
+			inputSchema: { taskId: z.string(), emoji, on }
+		},
+		(params) => run('task.react', params)
 	)
 
 	server.registerTool(
@@ -459,6 +731,65 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 	)
 
 	server.registerTool(
+		'jemi_link_github_branch',
+		{
+			title: 'Link a branch to a task',
+			description:
+				'Ties a branch to a task. With base, the branch is first created on GitHub from that one — do this only when the user asked for a new branch.',
+			inputSchema: {
+				taskId: z.string(),
+				repoFullName: z.string().describe('owner/repo, exactly as GitHub spells it'),
+				branch: z.string().min(1),
+				base: z.string().optional().describe('Create the branch from this one')
+			}
+		},
+		(params) => run('github.link_branch', params)
+	)
+
+	server.registerTool(
+		'jemi_list_github_branches',
+		{
+			title: 'List branches',
+			description: 'Branches of a repository connected to the project of the task.',
+			inputSchema: { taskId: z.string(), repoFullName: z.string() }
+		},
+		(params) => run('github.branches', params)
+	)
+
+	server.registerTool(
+		'jemi_list_github_linkables',
+		{
+			title: 'List pull requests and issues to link',
+			description:
+				'Open pull requests and issues in all repositories connected to the project of the task.',
+			inputSchema: { taskId: z.string() }
+		},
+		({ taskId }) => run('github.linkables', { taskId })
+	)
+
+	server.registerTool(
+		'jemi_list_github_repositories',
+		{
+			title: 'List repositories of a project',
+			description:
+				'Repositories connected to a project. Only those who manage the GitHub integration see the list: with canManage false it is empty even when there are some.',
+			inputSchema: { projectId: z.string() }
+		},
+		({ projectId }) => run('github.repositories', { projectId })
+	)
+
+	server.registerTool(
+		'jemi_my_pull_requests',
+		{
+			title: 'My pull requests',
+			description:
+				'Pull requests linked to tasks that wait for the connected user: a review is requested from them, changes are requested on theirs, or theirs was closed unmerged.',
+			inputSchema: { projectId: z.string().optional().describe('Only this project') }
+		},
+		(params) => run('github.my_pulls', params)
+	)
+
+	server.registerTool(
 		'jemi_unlink_github',
 		{
 			title: 'Unlink a pull request',
@@ -502,7 +833,7 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 				'Post a comment on a task as the connected user. Use this to say something about a task — editing the task body would overwrite its description.',
 			inputSchema: { taskId: z.string(), ...messageBody }
 		},
-		({ taskId, content }) => run('comment.add', { taskId, content })
+		(params) => run('comment.add', params)
 	)
 
 	// ------------------------------------------------------------------- chat
@@ -525,7 +856,253 @@ export function registerTools(server: McpServer, hub: McpHub): void {
 				'Post a message to a channel as the connected user.',
 			inputSchema: { channelId, ...messageBody }
 		},
-		({ channelId, content }) => run('chat.send', { channelId, content })
+		(params) => run('chat.send', params)
+	)
+
+	server.registerTool(
+		'jemi_search_messages',
+		{
+			title: 'Search messages',
+			description:
+				'Finds messages by words in a channel or in the comments of a task. complete: false means that only the latest messages were searched and older ones may match too.',
+			inputSchema: {
+				...thread,
+				query: z.string().min(1).max(200).describe('Every word must occur; word beginnings match'),
+				limit: z.number().int().min(1).max(100).optional().describe('Defaults to 30')
+			}
+		},
+		({ query, limit, ...params }) =>
+			guarded(async () => ok(await hub.call('message.search', { ...threadOf(params), query, limit })))
+	)
+
+	server.registerTool(
+		'jemi_list_pinned_messages',
+		{
+			title: 'List pinned messages',
+			inputSchema: { channelId }
+		},
+		({ channelId }) => run('message.pinned', { channelId })
+	)
+
+	server.registerTool(
+		'jemi_edit_message',
+		{
+			title: 'Edit a message or comment',
+			description:
+				'Replaces the text of a message the connected user wrote. Attachments stay as they are.',
+			inputSchema: { ...thread, messageId: z.number().int(), content: messageBody.content }
+		},
+		({ messageId, content, ...params }) =>
+			guarded(async () =>
+				ok(await hub.call('message.edit', { ...threadOf(params), messageId, content }))
+			)
+	)
+
+	server.registerTool(
+		'jemi_delete_message',
+		{
+			title: 'Delete a message or comment',
+			description: 'Deletes a message for everyone, with its attachments. Ask the user first.',
+			inputSchema: { ...thread, messageId: z.number().int(), confirmation }
+		},
+		({ messageId, confirmation, ...params }) =>
+			guarded(async () =>
+				ok(await hub.call('message.delete', { ...threadOf(params), messageId, confirmation }))
+			)
+	)
+
+	server.registerTool(
+		'jemi_pin_message',
+		{
+			title: 'Pin or unpin a message',
+			description: 'For messages of a channel; task comments cannot be pinned.',
+			inputSchema: { channelId, messageId: z.number().int(), pinned: z.boolean() }
+		},
+		(params) => run('message.pin', params)
+	)
+
+	server.registerTool(
+		'jemi_react_to_message',
+		{
+			title: 'React to a message or comment',
+			inputSchema: { ...thread, messageId: z.number().int(), emoji, on }
+		},
+		({ messageId, emoji, on, ...params }) =>
+			guarded(async () =>
+				ok(await hub.call('message.react', { ...threadOf(params), messageId, emoji, on }))
+			)
+	)
+
+	// ------------------------------------------------------------------ files
+
+	server.registerTool(
+		'jemi_read_file',
+		{
+			title: 'Read a file',
+			description:
+				'An attachment by its id: from jemi:image/ID and the like in a body, or from the files of a message. Images come back as images and text files as text. For other kinds you get the name, type and size, and a short-lived download url when there is one.',
+			inputSchema: { fileId: z.string() }
+		},
+		({ fileId }) => guarded(async () => file(await hub.call('file.read', { fileId })))
+	)
+
+	const { readLocalFile } = options
+	server.registerTool(
+		'jemi_upload_file',
+		{
+			title: 'Upload a file',
+			description: `Uploads a file, up to ${MCP_MAX_UPLOAD_BYTES / 1024 / 1024} MB. With taskId it is for the body of that task: put the returned reference into the body with jemi_update_task. With channelId it is for a message: pass the returned id in fileIds; for a comment give the channel of the task. With a DOCUMENT channel put the reference into its document.`,
+			inputSchema: {
+				taskId: z.string().optional(),
+				channelId: channelId.optional(),
+				name: z.string().min(1).max(255).optional().describe('File name with its extension'),
+				mimeType: z.string().optional().describe('Guessed from the name when omitted'),
+				text: z.string().optional().describe('Content of a text file'),
+				base64: z.string().optional().describe('Content of any other file'),
+				...(readLocalFile
+					? {
+							path: z
+								.string()
+								.optional()
+								.describe(
+									"Absolute path of a file on the user's computer, instead of text or base64. Only a file the user asked to upload: everyone in the project will be able to open it."
+								)
+						}
+					: {})
+			}
+		},
+		({ name, mimeType, text, base64, ...params }) =>
+			guarded(async () => {
+				const target = threadOf(params)
+				const path = 'path' in params ? (params.path as string | undefined) : undefined
+				if ([text, base64, path].filter((value) => value !== undefined).length !== 1)
+					throw invalid(`Give exactly one of text, base64${readLocalFile ? ' or path' : ''}.`)
+				const local = path !== undefined && readLocalFile ? await readLocalFile(path) : null
+				const bytes = local
+					? Buffer.from(local.bytes)
+					: text !== undefined
+						? Buffer.from(text, 'utf8')
+						: Buffer.from(base64!, 'base64')
+				if (!bytes.length) throw invalid('The file is empty.')
+				if (bytes.length > MCP_MAX_UPLOAD_BYTES) throw invalid('The file is too large.')
+				const fileName = name ?? local?.name
+				if (!fileName) throw invalid('Give the file a name.')
+				const uploaded = await hub.call('file.upload', {
+					...target,
+					name: fileName,
+					mimeType,
+					base64: bytes.toString('base64')
+				})
+				return ok({ ...uploaded, reference: fileReference(uploaded) })
+			})
+	)
+
+	server.registerTool(
+		'jemi_delete_file',
+		{
+			title: 'Delete a file',
+			description:
+				'Deletes an attachment for good; where it was shown it no longer opens. Ask the user first.',
+			inputSchema: { fileId: z.string(), confirmation }
+		},
+		({ fileId, confirmation }) => run('file.delete', { fileId, confirmation })
+	)
+
+	// --------------------------------------------------------------- calendar
+
+	server.registerTool(
+		'jemi_list_events',
+		{
+			title: 'List calendar events',
+			description:
+				'Events of a project that overlap the range. Needs the Calendar extension. A repeating event comes once, with the time of its first occurrence and its repeat rule: work out the dates in the range yourself.',
+			inputSchema: {
+				projectId: z.string(),
+				from: instant,
+				to: instant,
+				mine: z.boolean().optional().describe('Only events the connected user is invited to or joined')
+			}
+		},
+		(params) => run('event.list', params)
+	)
+
+	server.registerTool(
+		'jemi_create_event',
+		{
+			title: 'Create a calendar event',
+			description: 'Everyone invited is reminded, so invite only whom the user named.',
+			inputSchema: {
+				projectId: z.string(),
+				title: z.string().min(1),
+				startsAt: instant,
+				endsAt: instant,
+				...eventFields
+			}
+		},
+		(params) => run('event.create', params)
+	)
+
+	server.registerTool(
+		'jemi_update_event',
+		{
+			title: 'Update a calendar event',
+			description:
+				'Omitted fields are left untouched; memberIds and roleIds replace the whole list. Changes every occurrence of a repeating event.',
+			inputSchema: {
+				projectId: z.string(),
+				eventId: z.string(),
+				title: z.string().min(1).optional(),
+				startsAt: instant.optional(),
+				endsAt: instant.optional(),
+				...eventFields
+			}
+		},
+		(params) => run('event.update', params)
+	)
+
+	server.registerTool(
+		'jemi_answer_event',
+		{
+			title: 'Answer a calendar event',
+			description: 'Sets whether the connected user takes part.',
+			inputSchema: {
+				projectId: z.string(),
+				eventId: z.string(),
+				answer: z.enum(['going', 'maybe', 'declined'])
+			}
+		},
+		(params) => run('event.answer', params)
+	)
+
+	server.registerTool(
+		'jemi_set_event_reminder',
+		{
+			title: 'Set a personal reminder',
+			description:
+				'One extra reminder for the connected user only, on top of the reminders of the event.',
+			inputSchema: {
+				projectId: z.string(),
+				eventId: z.string(),
+				minutes: z
+					.number()
+					.int()
+					.min(0)
+					.max(10_080)
+					.nullable()
+					.describe('Minutes before the start, or null to remove it')
+			}
+		},
+		(params) => run('event.remind', params)
+	)
+
+	server.registerTool(
+		'jemi_delete_event',
+		{
+			title: 'Delete a calendar event',
+			description: 'Deletes the event with every occurrence of it. Ask the user first.',
+			inputSchema: { projectId: z.string(), eventId: z.string(), confirmation }
+		},
+		(params) => run('event.delete', params)
 	)
 
 	server.registerTool(

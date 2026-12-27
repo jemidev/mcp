@@ -10,7 +10,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Task relationships**: `jemi_add_task_relations` and `jemi_remove_task_relation` set parents, sub-tasks, blockers and related tasks; `jemi_get_task` returns them in `relations`.
 - **Board stages**: boards carry `stage`, `jemi_create_board` accepts one and `jemi_set_board_stage` changes it, so an assistant no longer guesses from the title which board closes a task.
-- **`jemi_list_tasks` filters**: `stages`, `mine` and `dueBefore`. `jemi_list_members` marks the connected user with `me`.
+- **`jemi_list_tasks` filters**: `stages`, `mine` and `dueBefore`. `jemi_list_members` marks the connected user with `me`. `jemi_my_tasks` lists the user's tasks in all projects at once.
+- **Tasks**: `jemi_duplicate_task`, `jemi_vote_task`, `jemi_react_to_task`; `jemi_get_task` returns `votes` and `reactions`.
+- **Channel documents**: `jemi_read_document` and `jemi_write_document`; `jemi_create_channel` accepts `DOCUMENT`.
+- **History**: `jemi_list_history` and `jemi_read_history` for task bodies and channel documents.
+- **Structure**: `jemi_reorder_boards`, `jemi_reorder_channels` and tools to list, create, rename, reorder and delete categories.
+- **Messages**: search, edit, delete, pin and react, in channels and task comments. Messages carry `edited`, `pinned`, `reactions` and `files`.
+- **Calendar**: list, create, update, answer and delete events, and set a personal reminder.
+- **GitHub**: link or create a branch, list branches, repositories and what can be linked, and the pull requests that wait for the user.
+- **Files**: `jemi_read_file` hands images and text files to the assistant, `jemi_upload_file` uploads for a task body, a message or a document, `jemi_delete_file` deletes. Over stdio a file can be uploaded by its path.
 
 ### Bug Fixes
 
